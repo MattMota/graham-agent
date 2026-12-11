@@ -21,6 +21,7 @@ import logging
 import anyio
 from ag_ui.core import (
     PROTOCOL_VERSION,
+    ActivitySnapshotEvent,
     BaseEvent,
     CustomEvent,
     ReasoningEndEvent,
@@ -46,6 +47,7 @@ from src.agent.memory import processing as memory_processing
 from src.agent.runtime.context import AgentContext
 from src.agent.tools import remote as mcp_tools
 from src.agent.tools.registry import APPROVAL_REQUIRED
+from src.server.a2ui import performance_surface
 from src.server.agui import extras, interrupts
 from src.server.recorder import TurnRecorder
 from src.storage import memories, metrics
@@ -256,6 +258,39 @@ def _result(recorder: TurnRecorder, message: ToolMessage, *, cancelled: bool = F
     )
 
 
+def _a2ui_snapshot(message: ToolMessage) -> ActivitySnapshotEvent | None:
+    """A superfície do desempenho, no evento que o AG-UI usa para o A2UI.
+
+    O artifact segue no `TOOL_CALL_RESULT`. Sem série aceita pelo catálogo,
+    não há evento.
+    """
+    if message.name != "desempenho" or message.status == "error":
+        return None
+    payload = _tool_payload(message.text)
+    surface = performance_surface(
+        getattr(message, "artifact", None),
+        payload if isinstance(payload, dict) else None,
+        surface_id=message.tool_call_id,
+    )
+    if surface is None:
+        return None
+    return ActivitySnapshotEvent(
+        message_id=f"a2ui-{message.tool_call_id}",
+        activity_type="a2ui-surface",
+        content={"a2ui_operations": [surface]},
+    )
+
+
+def _tool_events(
+    recorder: TurnRecorder, message: ToolMessage, *, cancelled: bool = False
+) -> list[BaseEvent]:
+    """O resultado da ferramenta e, no desempenho, a superfície logo em seguida."""
+    events: list[BaseEvent] = [_result(recorder, message, cancelled=cancelled)]
+    if not cancelled and (snapshot := _a2ui_snapshot(message)) is not None:
+        events.append(snapshot)
+    return events
+
+
 async def run(
     app: FastAPI,
     thread: dict[str, Any],
@@ -378,7 +413,8 @@ async def run(
                     quotes[payload["ticker_name"]] = payload
                 candidates.extend(_symbols_in(payload))
                 announced.add(output.tool_call_id)
-                yield _result(recorder, output)
+                for item in _tool_events(recorder, output):
+                    yield item
 
             # O fim de cada nó traz as mensagens que ele acrescentou ao estado.
             elif kind == "on_chain_end" and event["name"] == "agent":
@@ -394,7 +430,8 @@ async def run(
                 if isinstance(output, Command) and output.update:
                     cancelled = await recorder.approval_finished(output.update.get("messages", []))
                     for message in cancelled:
-                        yield _result(recorder, message, cancelled=True)
+                        for item in _tool_events(recorder, message, cancelled=True):
+                            yield item
 
             elif kind == "on_chain_end" and event["name"] == "tools":
                 messages = event["data"]["output"]["messages"]
@@ -407,7 +444,8 @@ async def run(
                 for message in messages:
                     if message.tool_call_id not in announced:
                         announced.add(message.tool_call_id)
-                        yield _result(recorder, message)
+                        for item in _tool_events(recorder, message):
+                            yield item
 
         cards = await _ticker_cards(quotes, candidates, answer)
         if cards:

@@ -34,6 +34,7 @@ Os streams duram 1h no Redis (`graham:stream:{id}`), assim como a reserva da con
 | `TEXT_MESSAGE_START` / `CONTENT` / `END` | O texto, com `messageId` = a mensagem do assistente no banco | |
 | `TOOL_CALL_START` / `ARGS` / `END` | Cada chamada de ferramenta, com os argumentos transmitidos enquanto o modelo os escreve; `parentMessageId` = a mensagem do assistente | `approval: true` nas operações que pedem confirmação |
 | `TOOL_CALL_RESULT` | O resultado, com `messageId` = a mensagem da ferramenta no banco | `status` (`completed`, `failed`, `cancelled`) e `artifact` (o gráfico) |
+| `ACTIVITY_SNAPSHOT` | Logo depois do resultado de `desempenho`, se o catálogo aceitar a série. `activityType` `a2ui-surface`, operações em `content.a2ui_operations` | O artifact continua no `TOOL_CALL_RESULT` |
 | `CUSTOM` `graham.tickers` | Os cartões dos tickers citados, antes do fim | |
 | `RUN_FINISHED` | Fim; com `outcome.type: "interrupt"`, a pausa para confirmação, uma interrupção por operação (`reason: "tool_call"`, `responseSchema` com `approved` e `editedArgs`, `expiresAt`) | `messageId`, a mensagem que fecha o turno; na interrupção, `name`, `args` e `locked` |
 | `RUN_ERROR` | Falha da execução; com `code`, uma entrada recusada (`pending_interrupts`, `incomplete_resume`, `invalid_args`, `expired`, `no_pending`, `no_input`) ou o servidor parou (`interrupted`) | `messageId` da resposta que falhou |

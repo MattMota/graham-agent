@@ -9,6 +9,7 @@ import { abandonPendingApprovals, approvalCards, approvalGroup } from "./approva
 import { tickerPanel } from "./tickers.js";
 import { addTurnActions, thinkingNote } from "./turn-actions.js";
 import { approvalRequest, extras, newId, parseJson, toolOutput } from "./agui.js";
+import { renderA2ui } from "./a2ui.js";
 import { openThread } from "./history.js";
 
 /* ─────────────────────────────────── Envio ──────────────────────────────── */
@@ -31,6 +32,9 @@ function liveTurn(body, onRefused) {
   // pedaços; as operações, que viram cartões na pausa, ficam de fora.
   const calls = new Map();
 
+  // A vista de cada desempenho, para a superfície substituir o gráfico do artifact.
+  const performanceViews = new Map();
+
   // Cartões dos tickers citados, enviados depois que a resposta termina.
   const tickers = [];
 
@@ -49,6 +53,19 @@ function liveTurn(body, onRefused) {
     if (block) block.classList.remove("caret");
     block = null;
     blockText = "";
+  };
+
+  // A superfície entra no lugar do gráfico que a vista desenhou a partir do artifact.
+  // A tabela de métricas fica. Sem a vista, a superfície vai no fim da resposta.
+  const placeSurface = (operations) => {
+    const surface = renderA2ui(operations);
+    if (!surface) return;
+    const view = performanceViews.get(surface.dataset.a2ui);
+    const previous = view?.querySelector("[data-a2ui], .perf-chart");
+    if (previous) previous.replaceWith(surface);
+    else if (view) view.prepend(surface);
+    else body.append(surface);
+    scrollToEnd();
   };
 
   const turn = {
@@ -100,7 +117,7 @@ function liveTurn(body, onRefused) {
             run = toolRun();
             body.append(run.root);
           }
-          calls.set(event.toolCallId, { note: run.add(event.toolCallName, null), args: "" });
+          calls.set(event.toolCallId, { note: run.add(event.toolCallName, null), args: "", name: event.toolCallName });
           scrollToEnd();
           break;
         }
@@ -122,7 +139,10 @@ function liveTurn(body, onRefused) {
           const call = calls.get(event.toolCallId);
           if (call) {
             if (status === "failed") call.note.fail(event.content);
-            else call.note.finish(toolOutput(event.content), artifact);
+            else {
+              const view = call.note.finish(toolOutput(event.content), artifact);
+              if (call.name === "desempenho" && view) performanceViews.set(event.toolCallId, view);
+            }
             calls.delete(event.toolCallId);
           } else {
             approvalCards.get(event.toolCallId)?.setStatus(status, status === "failed" ? event.content : null);
@@ -132,6 +152,10 @@ function liveTurn(body, onRefused) {
 
         case "CUSTOM":
           if (event.name === "graham.tickers") tickers.push(...event.value);
+          break;
+
+        case "ACTIVITY_SNAPSHOT":
+          if (event.activityType === "a2ui-surface") placeSurface(event.content?.a2ui_operations);
           break;
 
         case "RUN_FINISHED": {

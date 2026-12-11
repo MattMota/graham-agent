@@ -113,6 +113,7 @@ src/
 │           ├── tool-runs.js O detalhe de cada consulta e a rodada de consultas
 │           ├── views.js     As vistas em tabela (TOOL_VIEWS)
 │           ├── chart.js     O gráfico de desempenho
+│           ├── a2ui.js      Desenha a superfície A2UI do desempenho
 │           └── ...          Conta, aba de conversas, chaves, Markdown, cartões de ticker
 └── storage/
     ├── accounts.py          Contas e sessões
