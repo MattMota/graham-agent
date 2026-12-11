@@ -8,8 +8,12 @@ contexto do agente cliente sem que ele peça.
 Convenções e glossário são texto estável, escrito à mão. As fontes trazem os
 prazos de cache das próprias constantes do código, e os catálogos vêm dos
 mesmos dados que a validação usa: os dois não têm como divergir dela.
+
+`graham://a2ui/v1` é a exceção: o contrato da interface, não das ferramentas.
+O prompt do Graham não o lê.
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +31,7 @@ GLOSSARY = "graham://glossario"
 SOURCES = "graham://fontes"
 INDUSTRIES = "graham://catalogo/industrias"
 CURRENCY_LIST = "graham://catalogo/moedas"
+A2UI_V1 = "graham://a2ui/v1"
 
 
 def _markdown(name: str) -> str:
@@ -100,6 +105,11 @@ def currencies() -> list[dict[str, str]]:
     return [{"code": code, "name": name} for code, name in CURRENCIES.items()]
 
 
+def a2ui_catalog() -> dict[str, Any]:
+    """O catálogo A2UI v1.0 da interface. Fica fora do prompt do agente."""
+    return json.loads((HERE / "a2ui_v1.json").read_text(encoding="utf-8"))
+
+
 def register(server: MCPServer) -> None:
     server.resource(
         CONVENTIONS,
@@ -145,3 +155,14 @@ def register(server: MCPServer) -> None:
         description="As moedas aceitas para o preço de uma operação na carteira, com o código ISO 4217.",
         mime_type="application/json",
     )(currencies)
+    server.resource(
+        A2UI_V1,
+        name="a2ui",
+        title="Catálogo A2UI da interface",
+        description=(
+            "Componentes da tela do Graham (A2UI v1.0): Column, Text, PerformanceChart, "
+            "DataTable e TickerCard. Não descreve as ferramentas e não entra no prompt. "
+            "Sem Image, Video, Audio nem openUrl."
+        ),
+        mime_type="application/json",
+    )(a2ui_catalog)

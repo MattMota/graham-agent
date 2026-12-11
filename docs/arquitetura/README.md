@@ -73,7 +73,7 @@ src/
 │       └── schemas/
 │           └── memory.py    Schemas de entrada da memória
 ├── mcp_server/
-│   ├── resources/           Material de referência do MCP: convenções e glossário (Markdown), fontes e catálogos
+│   ├── resources/           Material de referência do MCP: convenções, glossário, fontes, catálogos e o A2UI da interface
 │   ├── skills/              Skills por grupo (analise, carteira); o padrão está no CLAUDE.md da pasta
 │   ├── skills_extension.py  Serve as skills pela extensão SEP-2640 e como prompts
 │   └── server.py            Servidor MCP: verificador de tokens e registro do catálogo
