@@ -67,8 +67,9 @@ function renderStoredTurn(messages, live = false) {
       else if (extras(result).status === "failed") note.fail(result.content);
       else {
         const graham = extras(result);
-        const view = note.finish(toolOutput(result.content), graham.artifact);
         const surface = renderA2ui(graham.a2ui);
+        // Com superfície, o gráfico do artifact não entra: os dois juntos duplicam o cartão.
+        const view = note.finish(toolOutput(result.content), surface ? null : graham.artifact);
         if (surface && view) mountSurface(view, surface);
         else if (surface) body.append(surface);
       }

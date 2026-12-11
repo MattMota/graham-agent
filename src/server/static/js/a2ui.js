@@ -113,16 +113,17 @@ export function renderA2ui(operations) {
   return wrap;
 }
 
-// Troca o gráfico do artifact pela superfície. A tabela da vista permanece.
+// A superfície fica no lugar do gráfico ou da tabela que a vista desenhou
+// a partir do artifact. O cartão antigo não permanece ao lado.
 export function mountSurface(view, surface) {
   const previous = view.querySelector("[data-a2ui]");
-  if (previous) {
-    previous.replaceWith(surface);
-    return;
+  if (previous && !surface.contains(previous)) previous.remove();
+  // O gráfico do artifact é outra figura; o da superfície fica dentro dela.
+  for (const chart of view.querySelectorAll(".perf-chart")) {
+    if (!surface.contains(chart)) chart.remove();
   }
-  const chart = view.querySelector(".perf-chart");
-  if (chart) {
-    chart.replaceWith(surface);
+  if (surface.querySelector(".perf-chart")) {
+    view.prepend(surface);
     return;
   }
   view.replaceChildren(surface);

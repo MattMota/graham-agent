@@ -57,8 +57,8 @@ function liveTurn(body, onRefused) {
     blockText = "";
   };
 
-  // A superfície entra no lugar do gráfico que a vista desenhou a partir do artifact.
-  // A tabela de métricas fica. Sem a vista, a superfície vai no fim da resposta.
+  // A superfície entra na vista da ferramenta e tira o gráfico do artifact.
+  // Sem a vista, ela vai no fim da resposta.
   const placeSurface = (operations) => {
     const surface = renderA2ui(operations);
     if (!surface) return;
@@ -141,7 +141,11 @@ function liveTurn(body, onRefused) {
           if (call) {
             if (status === "failed") call.note.fail(event.content);
             else {
-              const view = call.note.finish(toolOutput(event.content), artifact);
+              // O desempenho desenha o gráfico na superfície, não no cartão do artifact.
+              const view = call.note.finish(
+                toolOutput(event.content),
+                call.name === "desempenho" ? null : artifact,
+              );
               if (view) performanceViews.set(event.toolCallId, view);
             }
             calls.delete(event.toolCallId);

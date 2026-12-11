@@ -249,6 +249,7 @@ export function toolRun() {
             placeViews();
           }
           refresh();
+          return view;
         },
         fail(message) {
           note.fail(message);
