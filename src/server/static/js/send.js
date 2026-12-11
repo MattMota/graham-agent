@@ -32,11 +32,13 @@ function liveTurn(body, onRefused) {
   // pedaços; as operações, que viram cartões na pausa, ficam de fora.
   const calls = new Map();
 
-  // A vista de cada desempenho, para a superfície substituir o gráfico do artifact.
+  // A vista de cada ferramenta, para a superfície substituir o gráfico ou a tabela.
   const performanceViews = new Map();
 
   // Cartões dos tickers citados, enviados depois que a resposta termina.
+  // A superfície, quando chega, substitui o painel montado a partir do evento cru.
   const tickers = [];
+  let tickerSurface = false;
 
   const openBlock = () => {
     if (!block) {
@@ -63,6 +65,7 @@ function liveTurn(body, onRefused) {
     const view = performanceViews.get(surface.dataset.a2ui);
     if (view) mountSurface(view, surface);
     else body.append(surface);
+    if (surface.dataset.a2ui === "tickers") tickerSurface = true;
     scrollToEnd();
   };
 
@@ -139,7 +142,7 @@ function liveTurn(body, onRefused) {
             if (status === "failed") call.note.fail(event.content);
             else {
               const view = call.note.finish(toolOutput(event.content), artifact);
-              if (call.name === "desempenho" && view) performanceViews.set(event.toolCallId, view);
+              if (view) performanceViews.set(event.toolCallId, view);
             }
             calls.delete(event.toolCallId);
           } else {
@@ -189,7 +192,7 @@ function liveTurn(body, onRefused) {
     finish() {
       thinking?.stop();
       closeBlock();
-      if (tickers.length) body.append(tickerPanel(tickers));
+      if (tickers.length && !tickerSurface) body.append(tickerPanel(tickers));
       // Uma ferramenta que nunca respondeu não pode ficar pulsando para sempre.
       for (const call of calls.values()) call.note.abort();
       const outcome = turn.outcome;

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from psycopg_pool import AsyncConnectionPool
 
 from src.agent.config.model import SETTINGS
-from src.server.a2ui import performance_surface
+from src.server.a2ui import tool_surface
 from src.storage import conversations, memories
 
 MODEL = SETTINGS["llm"]["model"]
@@ -37,10 +37,11 @@ def tool_message_payload(message: ToolMessage, call: dict | None = None, *, canc
         payload["artifact"] = message.artifact
     if cancelled:
         payload["cancelled"] = True
-    elif message.status != "error" and message.name == "desempenho":
-        surface = performance_surface(
-            getattr(message, "artifact", None),
+    elif message.status != "error":
+        surface = tool_surface(
+            message.name,
             _object(message.text),
+            getattr(message, "artifact", None),
             surface_id=message.tool_call_id,
         )
         if surface is not None:
@@ -74,6 +75,9 @@ class TurnRecorder:
         self.calls_id: UUID | None = None
         # Ids das mensagens `tool` já anunciados no stream, antes de gravadas.
         self.result_ids: dict[str, UUID] = {}
+        # A última fala do assistente, para os cartões de ticker gravados no fim.
+        self.answer_id: UUID | None = None
+        self.answer_payload: dict | None = None
 
     @classmethod
     async def start(cls, pool: AsyncConnectionPool, thread_id: UUID, question_id: UUID) -> "TurnRecorder":
@@ -121,20 +125,32 @@ class TurnRecorder:
         self.thinking_ms = milliseconds
 
     async def model_finished(self, message: AIMessage) -> None:
+        payload = {
+            **({"tool_calls": message.tool_calls} if message.tool_calls else {}),
+            **({"thinking_ms": self.thinking_ms} if self.thinking_ms is not None else {}),
+        }
         await conversations.update_message(
             self.pool,
             self.current,
             content=message.text,
             state="completed",
-            payload={
-                **({"tool_calls": message.tool_calls} if message.tool_calls else {}),
-                **({"thinking_ms": self.thinking_ms} if self.thinking_ms is not None else {}),
-            } or None,
+            payload=payload or None,
         )
+        if (message.text or "").strip():
+            self.answer_id = self.current
+            self.answer_payload = payload
         self.calls = {call["id"]: call for call in message.tool_calls}
         if message.tool_calls:
             self.calls_id = self.current
         self.last, self.current = self.current, None
+
+    async def attach_surface(self, operations: list) -> None:
+        """Grava a superfície dos tickers na última fala do assistente."""
+        if self.answer_id is None or not operations:
+            return
+        payload = {**(self.answer_payload or {}), "a2ui": operations}
+        await conversations.revise_message(self.pool, self.answer_id, payload=payload)
+        self.answer_payload = payload
 
     def result_id(self, tool_call_id: str) -> UUID:
         """O id que a mensagem com o resultado desta chamada terá no banco.

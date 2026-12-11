@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from src.mcp_server.resources import A2UI_V1, a2ui_catalog
+from src.server.a2ui_tables import sections_for
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -87,9 +88,58 @@ def _accepts(validator: Draft202012Validator, instance: Any) -> bool:
     try:
         validator.validate(instance)
     except ValidationError as error:
-        logger.warning("superfície de desempenho recusada: %s", error.message)
+        logger.warning("superfície recusada: %s", error.message)
         return False
     return True
+
+
+def _surface(
+    surface_id: str,
+    components: list[dict[str, Any]],
+    data_model: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """A createSurface, só se cada componente passar no catálogo.
+
+    O catálogo não tem Button. Uma ação de escrita continua no interrupt do AG-UI.
+    """
+    catalog = a2ui_catalog()
+    for component in components:
+        name = component.get("component")
+        if name not in catalog["components"] or "action" in component:
+            return None
+        if not _accepts(_validator(catalog, f"#/components/{name}"), component):
+            return None
+    surface: dict[str, Any] = {
+        "surfaceId": surface_id or "superficie",
+        "catalogId": A2UI_V1,
+        "components": components,
+    }
+    if data_model is not None:
+        surface["dataModel"] = data_model
+    return {"version": "1.0", "createSurface": surface}
+
+
+def _from_sections(surface_id: str, sections: list[tuple]) -> dict[str, Any] | None:
+    children = []
+    components: list[dict[str, Any]] = []
+    for index, section in enumerate(sections):
+        component_id = f"s{index}"
+        children.append(component_id)
+        if section[0] == "text":
+            components.append({"id": component_id, "component": "Text", "text": section[1], "variant": "body"})
+        else:
+            _, caption, columns, rows = section
+            components.append({
+                "id": component_id,
+                "component": "DataTable",
+                "caption": caption,
+                "columns": columns,
+                "rows": rows,
+            })
+    if not children:
+        return None
+    components.insert(0, {"id": "root", "component": "Column", "children": children})
+    return _surface(surface_id, components)
 
 
 def performance_surface(
@@ -118,19 +168,56 @@ def performance_surface(
         {"id": "caption", "component": "Text", "text": _caption(content), "variant": "caption"},
         {"id": "chart", "component": "PerformanceChart", "data": {"@path": "/series"}},
     ]
-    for component in components:
-        name = component["component"]
-        if name not in catalog["components"]:
-            return None
-        if not _accepts(_validator(catalog, f"#/components/{name}"), component):
-            return None
+    return _surface(surface_id, components, {"series": series})
 
-    return {
-        "version": "1.0",
-        "createSurface": {
-            "surfaceId": surface_id or "desempenho",
-            "catalogId": A2UI_V1,
-            "dataModel": {"series": series},
-            "components": components,
+
+def tool_surface(
+    name: str | None,
+    content: dict[str, Any] | None,
+    artifact: dict[str, Any] | None = None,
+    *,
+    surface_id: str = "superficie",
+) -> dict[str, Any] | None:
+    """A superfície da ferramenta, ou nada se o catálogo recusar."""
+    if name == "desempenho":
+        return performance_surface(artifact, content, surface_id=surface_id)
+    if not isinstance(content, dict):
+        return None
+    sections = sections_for(name or "", content)
+    if not sections:
+        return None
+    return _from_sections(surface_id, sections)
+
+
+def ticker_surface(cards: list[dict[str, Any]] | None, *, surface_id: str = "tickers") -> dict[str, Any] | None:
+    """Os cartões de ticker citados, como uma coluna de TickerCard."""
+    if not cards:
+        return None
+    quotes = []
+    for card in cards:
+        if not isinstance(card, dict) or not isinstance(card.get("symbol"), str) or not card["symbol"]:
+            return None
+        quotes.append({
+            "symbol": card["symbol"],
+            "name": card.get("name"),
+            "currency": card.get("currency"),
+            "price": card.get("price"),
+            "change": card.get("change"),
+            "change_percent": card.get("change_percent"),
+            "quoted_at": card.get("quoted_at"),
+        })
+    components = [
+        {"id": "root", "component": "Column", "children": {"componentId": "card", "path": "/quotes"}},
+        {
+            "id": "card",
+            "component": "TickerCard",
+            "symbol": {"@path": "symbol"},
+            "name": {"@path": "name"},
+            "currency": {"@path": "currency"},
+            "price": {"@path": "price"},
+            "change": {"@path": "change"},
+            "change_percent": {"@path": "change_percent"},
+            "quoted_at": {"@path": "quoted_at"},
         },
-    }
+    ]
+    return _surface(surface_id, components, {"quotes": quotes})

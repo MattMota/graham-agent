@@ -93,6 +93,12 @@ function renderStoredTurn(messages, live = false) {
   if (extras(last).approval && state === "completed") state = "interrupted";
   const thinkingMs = messages.reduce((total, message) => total + (extras(message).thinkingMs || 0), 0);
 
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    const panel = renderA2ui(extras(message).a2ui);
+    if (panel) body.append(panel);
+  }
+
   body.closest(".turn").dataset.messageId = last.id;
   if (!live && state !== "awaiting_approval") addTurnActions(body, last.id, state, thinkingMs);
   return body;

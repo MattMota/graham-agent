@@ -1,4 +1,6 @@
 import { performanceChart } from "./chart.js";
+import { dataTable } from "./views.js";
+import { tickerPanel } from "./tickers.js";
 
 /* ─────────────────────────── Superfície A2UI ────────────────────────────── */
 
@@ -38,11 +40,28 @@ function renderChart(component, data) {
   return performanceChart(series);
 }
 
+function renderTable(component, data) {
+  const columns = resolve(component.columns, data);
+  const rows = resolve(component.rows, data);
+  if (!Array.isArray(columns) || !Array.isArray(rows)) return null;
+  const caption = resolve(component.caption, data);
+  return dataTable(typeof caption === "string" ? caption : "", columns, rows);
+}
+
+function renderTickers(template, items) {
+  if (template?.component !== "TickerCard" || !Array.isArray(items) || !items.length) return null;
+  return tickerPanel(items);
+}
+
 function renderColumn(component, components, data) {
-  if (!Array.isArray(component.children)) return null;
+  const children = component.children;
+  if (children && !Array.isArray(children) && children.componentId) {
+    return renderTickers(components.get(children.componentId), pointer(data, children.path));
+  }
+  if (!Array.isArray(children)) return null;
   const el = document.createElement("div");
   el.className = "a2ui-column";
-  for (const id of component.children) {
+  for (const id of children) {
     const child = components.get(id);
     const drawn = child && renderComponent(child, components, data);
     if (drawn) el.append(drawn);
@@ -58,6 +77,10 @@ function renderComponent(component, components, data) {
       return renderText(component, data);
     case "PerformanceChart":
       return renderChart(component, data);
+    case "DataTable":
+      return renderTable(component, data);
+    case "TickerCard":
+      return null;
     default:
       return null;
   }
@@ -80,7 +103,15 @@ export function renderA2ui(operations) {
 
 // Troca o gráfico do artifact pela superfície. A tabela da vista permanece.
 export function mountSurface(view, surface) {
-  const previous = view.querySelector("[data-a2ui], .perf-chart");
-  if (previous) previous.replaceWith(surface);
-  else view.prepend(surface);
+  const previous = view.querySelector("[data-a2ui]");
+  if (previous) {
+    previous.replaceWith(surface);
+    return;
+  }
+  const chart = view.querySelector(".perf-chart");
+  if (chart) {
+    chart.replaceWith(surface);
+    return;
+  }
+  view.replaceChildren(surface);
 }

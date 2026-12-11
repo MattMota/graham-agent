@@ -141,6 +141,7 @@ def _message(row: Row) -> Message:
                 state=row["state"],
                 thinkingMs=payload.get("thinking_ms"),
                 error=payload.get("error"),
+                a2ui=payload.get("a2ui"),
                 approval={
                     "interrupts": [
                         item.model_dump(mode="json", by_alias=True, exclude_none=True)

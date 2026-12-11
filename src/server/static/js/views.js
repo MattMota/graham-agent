@@ -58,7 +58,7 @@ function resultCell(value, percent, currency) {
 }
 
 // Células como texto, nunca HTML: os valores vêm da ferramenta.
-function dataTable(caption, columns, rows) {
+export function dataTable(caption, columns, rows) {
   const section = document.createElement("div");
   section.className = "tool-view-section";
 

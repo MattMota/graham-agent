@@ -47,7 +47,7 @@ from src.agent.memory import processing as memory_processing
 from src.agent.runtime.context import AgentContext
 from src.agent.tools import remote as mcp_tools
 from src.agent.tools.registry import APPROVAL_REQUIRED
-from src.server.a2ui import performance_surface
+from src.server.a2ui import ticker_surface, tool_surface
 from src.server.agui import extras, interrupts
 from src.server.recorder import TurnRecorder
 from src.storage import memories, metrics
@@ -259,17 +259,18 @@ def _result(recorder: TurnRecorder, message: ToolMessage, *, cancelled: bool = F
 
 
 def _a2ui_snapshot(message: ToolMessage) -> ActivitySnapshotEvent | None:
-    """A superfície do desempenho, no evento que o AG-UI usa para o A2UI.
+    """A superfície da ferramenta, no evento que o AG-UI usa para o A2UI.
 
-    O artifact segue no `TOOL_CALL_RESULT`. Sem série aceita pelo catálogo,
+    O artifact segue no `TOOL_CALL_RESULT`. Sem dado aceito pelo catálogo,
     não há evento.
     """
-    if message.name != "desempenho" or message.status == "error":
+    if message.status == "error":
         return None
     payload = _tool_payload(message.text)
-    surface = performance_surface(
-        getattr(message, "artifact", None),
+    surface = tool_surface(
+        message.name,
         payload if isinstance(payload, dict) else None,
+        getattr(message, "artifact", None),
         surface_id=message.tool_call_id,
     )
     if surface is None:
@@ -450,6 +451,14 @@ async def run(
         cards = await _ticker_cards(quotes, candidates, answer)
         if cards:
             yield CustomEvent(name="graham.tickers", value=cards)
+            surface = ticker_surface(cards)
+            if surface is not None:
+                yield ActivitySnapshotEvent(
+                    message_id="a2ui-tickers",
+                    activity_type="a2ui-surface",
+                    content={"a2ui_operations": [surface]},
+                )
+                await recorder.attach_surface([surface])
 
         # O grafo parou no nó de aprovação: o turno espera o usuário decidir.
         snapshot = await graph.aget_state(config)
