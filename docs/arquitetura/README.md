@@ -95,6 +95,7 @@ src/
 │   ├── agent.py             As rotas do agente em AG-UI: executar, religar (connect) e retomar a leitura
 │   ├── agui.py              O contrato AG-UI: entrada, snapshot da conversa e interrupções
 │   ├── runs.py              Executa o grafo e traduz os eventos em AG-UI; cartões de ticker
+│   ├── a2ui.py              Monta a superfície de desempenho e valida contra o catálogo A2UI
 │   ├── auth.py              Entrada, saída e criação de conta; a sessão de cada requisição
 │   ├── keys.py              Chaves de acesso ao MCP e ao agente: criar, listar e revogar
 │   ├── recorder.py          Grava as mensagens de um turno conforme o grafo as produz
