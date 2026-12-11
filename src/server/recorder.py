@@ -136,7 +136,7 @@ class TurnRecorder:
             state="completed",
             payload=payload or None,
         )
-        if (message.text or "").strip():
+        if (message.text or "").strip() or (message.additional_kwargs or {}).get("graham_a2ui"):
             self.answer_id = self.current
             self.answer_payload = payload
         self.calls = {call["id"]: call for call in message.tool_calls}
@@ -148,7 +148,8 @@ class TurnRecorder:
         """Grava a superfície dos tickers na última fala do assistente."""
         if self.answer_id is None or not operations:
             return
-        payload = {**(self.answer_payload or {}), "a2ui": operations}
+        existing = list((self.answer_payload or {}).get("a2ui") or [])
+        payload = {**(self.answer_payload or {}), "a2ui": [*existing, *operations]}
         await conversations.revise_message(self.pool, self.answer_id, payload=payload)
         self.answer_payload = payload
 

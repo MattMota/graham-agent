@@ -4,7 +4,9 @@ O modelo não escreve esta JSON. A mensagem só é devolvida depois de validar
 contra o catálogo `graham://a2ui/v1`.
 """
 
+import json
 import logging
+import re
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -12,6 +14,7 @@ from jsonschema.exceptions import ValidationError
 
 from src.mcp_server.resources import A2UI_V1, a2ui_catalog
 from src.server.a2ui_tables import sections_for
+from src.tools.catalog import WRITES
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -221,3 +224,143 @@ def ticker_surface(cards: list[dict[str, Any]] | None, *, surface_id: str = "tic
         },
     ]
     return _surface(surface_id, components, {"quotes": quotes})
+
+
+# O que o modelo pode escrever. O catálogo não tem mídia, openUrl nem Button.
+_FENCE = re.compile(r"```a2ui\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+_FORBIDDEN = {"Image", "Video", "Audio", "AudioPlayer", "Button", "Modal"}
+
+
+class ModelSurface:
+    """O texto sem o bloco, a superfície aceita e os erros da tentativa."""
+
+    def __init__(self, prose: str, surface: dict[str, Any] | None, errors: list[str], attempted: bool):
+        self.prose = prose
+        self.surface = surface
+        self.errors = errors
+        self.attempted = attempted
+
+
+def review_model_a2ui(text: str) -> ModelSurface:
+    """Separa o bloco a2ui do texto e valida contra o catálogo fechado."""
+    matches = list(_FENCE.finditer(text or ""))
+    if not matches:
+        return ModelSurface(text or "", None, [], False)
+    if len(matches) > 1:
+        prose = _without_fences(text, matches)
+        return ModelSurface(prose, None, ["Use um único bloco a2ui."], True)
+    match = matches[0]
+    prose = (text[: match.start()] + text[match.end() :]).strip()
+    raw = match.group(1).strip()
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as error:
+        return ModelSurface(prose, None, [f"JSON inválido: {error.msg}."], True)
+    surface, errors = _validate_model_payload(payload)
+    return ModelSurface(prose, surface, errors, True)
+
+
+def _without_fences(text: str, matches: list[re.Match[str]]) -> str:
+    kept = []
+    cursor = 0
+    for match in matches:
+        kept.append(text[cursor : match.start()])
+        cursor = match.end()
+    kept.append(text[cursor:])
+    return "".join(kept).strip()
+
+
+def _validate_model_payload(payload: Any) -> tuple[dict[str, Any] | None, list[str]]:
+    errors: list[str] = []
+    if not isinstance(payload, dict):
+        return None, ["A saída A2UI precisa ser um objeto JSON."]
+    if payload.get("version") != "1.0":
+        errors.append('O campo version precisa ser "1.0".')
+    surface = payload.get("createSurface")
+    if not isinstance(surface, dict):
+        return None, [*errors, "Falta createSurface."]
+    if surface.get("catalogId") != A2UI_V1:
+        errors.append("catalogId precisa ser graham://a2ui/v1.")
+    _reject_closed_catalog(payload, errors)
+    components = surface.get("components")
+    if not isinstance(components, list) or not any(
+        isinstance(item, dict) and item.get("id") == "root" for item in components
+    ):
+        errors.append('Falta o componente de id "root".')
+    if errors:
+        return None, errors
+    data_model = surface.get("dataModel")
+    checked = _surface(
+        str(surface.get("surfaceId") or "modelo"),
+        [item for item in components if isinstance(item, dict)],
+        data_model if isinstance(data_model, dict) else None,
+    )
+    if checked is None:
+        return None, ["O catálogo recusou um componente. Use só Column, Text, PerformanceChart, DataTable e TickerCard."]
+    return checked, []
+
+
+def _reject_closed_catalog(node: Any, errors: list[str]) -> None:
+    if isinstance(node, dict):
+        name = node.get("component")
+        if name in _FORBIDDEN:
+            errors.append(f"{name} não faz parte do catálogo.")
+        if "action" in node:
+            event = node.get("action")
+            called = ""
+            if isinstance(event, dict):
+                called = str((event.get("event") or {}).get("name") or "")
+            if called in WRITES:
+                errors.append(f"{called} grava dados e continua no cartão de confirmação, não na superfície.")
+            else:
+                errors.append("A superfície não tem action. Gravar continua no cartão de confirmação.")
+        if "@call" in node:
+            errors.append("@call não é permitido; o catálogo não tem openUrl nem outras funções.")
+        for value in node.values():
+            _reject_closed_catalog(value, errors)
+    elif isinstance(node, list):
+        for item in node:
+            _reject_closed_catalog(item, errors)
+
+
+class A2uiFence:
+    """Esconde o bloco a2ui do texto que vai para a tela enquanto o modelo escreve."""
+
+    _OPEN = "```a2ui"
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._hidden = False
+
+    def push(self, text: str) -> str:
+        self._buf += text
+        visible: list[str] = []
+        while self._buf:
+            if self._hidden:
+                end = self._buf.find("```")
+                if end == -1:
+                    break
+                self._buf = self._buf[end + 3 :]
+                self._hidden = False
+                continue
+            start = self._buf.lower().find(self._OPEN)
+            if start == -1:
+                keep = len(self._OPEN) - 1
+                if len(self._buf) <= keep:
+                    break
+                visible.append(self._buf[:-keep])
+                self._buf = self._buf[-keep:]
+                break
+            visible.append(self._buf[:start])
+            self._buf = self._buf[start + len(self._OPEN) :]
+            self._hidden = True
+        return "".join(visible)
+
+    def flush(self) -> str:
+        if self._hidden:
+            self._buf = ""
+            self._hidden = False
+            return ""
+        text = self._buf
+        self._buf = ""
+        return text

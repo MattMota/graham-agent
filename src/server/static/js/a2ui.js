@@ -86,10 +86,7 @@ function renderComponent(component, components, data) {
   }
 }
 
-// A primeira createSurface do catálogo do Graham, ou null.
-export function renderA2ui(operations) {
-  if (!Array.isArray(operations)) return null;
-  const surface = operations.find((item) => item?.createSurface)?.createSurface;
+function drawSurface(surface) {
   if (!surface || surface.catalogId !== CATALOG) return null;
   const components = new Map(
     (surface.components || []).filter((item) => item?.id).map((item) => [item.id, item]),
@@ -99,6 +96,21 @@ export function renderA2ui(operations) {
   const drawn = renderComponent(root, components, surface.dataModel || {});
   if (drawn) drawn.dataset.a2ui = surface.surfaceId || "";
   return drawn;
+}
+
+// As createSurface do catálogo do Graham. Uma fica no próprio elemento, para
+// a vista da ferramenta a encontrar pelo id; várias vão juntas.
+export function renderA2ui(operations) {
+  if (!Array.isArray(operations)) return null;
+  const drawn = operations
+    .map((item) => drawSurface(item?.createSurface))
+    .filter(Boolean);
+  if (!drawn.length) return null;
+  if (drawn.length === 1) return drawn[0];
+  const wrap = document.createElement("div");
+  wrap.className = "a2ui-column";
+  for (const item of drawn) wrap.append(item);
+  return wrap;
 }
 
 // Troca o gráfico do artifact pela superfície. A tabela da vista permanece.

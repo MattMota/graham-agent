@@ -47,7 +47,7 @@ from src.agent.memory import processing as memory_processing
 from src.agent.runtime.context import AgentContext
 from src.agent.tools import remote as mcp_tools
 from src.agent.tools.registry import APPROVAL_REQUIRED
-from src.server.a2ui import ticker_surface, tool_surface
+from src.server.a2ui import A2uiFence, ticker_surface, tool_surface
 from src.server.agui import extras, interrupts
 from src.server.recorder import TurnRecorder
 from src.storage import memories, metrics
@@ -331,6 +331,7 @@ async def run(
     yield RunStartedEvent(thread_id=thread_id, run_id=run_id, protocol_version=PROTOCOL_VERSION)
 
     stream = _Stream()
+    fence = A2uiFence()
     # Mesmo cuidado do CLI: o modelo emite espaços em branco antes de anunciar
     # uma ferramenta, e eles não devem aparecer na tela.
     began = False
@@ -376,6 +377,7 @@ async def run(
             if kind == "on_chat_model_start":
                 await recorder.model_started()
                 stream = _Stream()
+                fence = A2uiFence()
                 began = False
                 # A hora de início vai no evento: quem reconecta no meio
                 # continua a contagem de onde ela está.
@@ -389,12 +391,14 @@ async def run(
                         measured.first_output_ms = elapsed_ms()
                     yield stop_thinking()
                 if chunk.content:
-                    recorder.token(chunk.content)
-                    if began or chunk.content.strip():
-                        began = True
-                        answer += chunk.content
-                        for item in stream.say(str(recorder.current), chunk.content):
-                            yield item
+                    visible = fence.push(chunk.content)
+                    if visible:
+                        recorder.token(visible)
+                        if began or visible.strip():
+                            began = True
+                            answer += visible
+                            for item in stream.say(str(recorder.current), visible):
+                                yield item
                 for piece in chunk.tool_call_chunks:
                     for item in stream.call_chunk(piece, str(recorder.current)):
                         yield item
@@ -402,6 +406,13 @@ async def run(
             elif kind == "on_chat_model_end":
                 measured.model_calls += 1
                 measured.add_usage(getattr(event["data"].get("output"), "usage_metadata", None))
+                tail = fence.flush()
+                if tail:
+                    recorder.token(tail)
+                    began = True
+                    answer += tail
+                    for item in stream.say(str(recorder.current), tail):
+                        yield item
 
             elif kind == "on_tool_end" and event["name"] not in APPROVAL_REQUIRED:
                 output = event["data"].get("output")
@@ -425,6 +436,14 @@ async def run(
                 for item in stream.finish(message.tool_calls, str(recorder.current)):
                     yield item
                 await recorder.model_finished(message)
+                operations = (message.additional_kwargs or {}).get("graham_a2ui")
+                if operations:
+                    yield ActivitySnapshotEvent(
+                        message_id=f"a2ui-model-{message.id or 'resposta'}",
+                        activity_type="a2ui-surface",
+                        content={"a2ui_operations": operations},
+                    )
+                    await recorder.attach_surface(operations)
 
             elif kind == "on_chain_end" and event["name"] == "approval":
                 output = event["data"]["output"]
