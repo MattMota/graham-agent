@@ -68,6 +68,15 @@ function markTruncatedNames(grid) {
   }
 }
 
+// Os cartões soltos, para a superfície A2UI colocar dentro do próprio cartão.
+export function tickerGrid(cards) {
+  const grid = document.createElement("div");
+  grid.className = "ticker-grid";
+  for (const data of cards) grid.append(tickerCard(data));
+  requestAnimationFrame(() => markTruncatedNames(grid));
+  return grid;
+}
+
 export function tickerPanel(cards) {
   const wrapper = document.createElement("div");
   wrapper.className = "ticker-panel";

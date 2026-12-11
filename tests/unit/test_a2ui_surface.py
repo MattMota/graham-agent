@@ -56,6 +56,33 @@ def test_superficie_valida_com_periodo_e_o_que_faltou():
         Draft202012Validator(catalog["$defs"]["PerformanceSeries"]).validate(item)
 
 
+def test_desempenho_leva_a_tabela_de_metricas_no_proprio_cartao():
+    message = performance_surface(
+        artifact(series()),
+        {
+            "requested": {"period": "1y"},
+            "series": [{
+                "label": "PETR4.SA",
+                "from": "2026-01-02",
+                "to": "2026-06-01",
+                "price_return_percent": 10,
+                "total_return_percent": 12.5,
+                "annualized_return_percent": None,
+                "annualized_volatility_percent": 20,
+                "max_drawdown_percent": -5,
+            }],
+        },
+    )
+
+    by_id = {item["id"]: item for item in message["createSurface"]["components"]}
+    assert by_id["root"]["children"] == ["caption", "chart", "metrics"]
+    assert by_id["metrics"]["component"] == "DataTable"
+    assert by_id["metrics"]["caption"].startswith("Desempenho de")
+    texts = [item.get("text") for item in message["createSurface"]["components"] if item["component"] == "Text"]
+    assert texts == [by_id["caption"]["text"]]
+    assert "em 1 ano" in texts[0]
+
+
 def test_data_de_inicio_vence_o_periodo():
     message = performance_surface(
         artifact(series()),

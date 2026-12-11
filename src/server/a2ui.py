@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from src.mcp_server.resources import A2UI_V1, a2ui_catalog
-from src.server.a2ui_tables import sections_for
+from src.server.a2ui_tables import metrics_table, sections_for
 from src.tools.catalog import WRITES
 
 logger = logging.getLogger("uvicorn.error")
@@ -166,11 +166,23 @@ def performance_surface(
     if not all(_accepts(series_validator, item) for item in series):
         return None
 
-    components = [
-        {"id": "root", "component": "Column", "children": ["caption", "chart"]},
+    children = ["caption", "chart"]
+    components: list[dict[str, Any]] = [
         {"id": "caption", "component": "Text", "text": _caption(content), "variant": "caption"},
         {"id": "chart", "component": "PerformanceChart", "data": {"@path": "/series"}},
     ]
+    table = metrics_table(content)
+    if table:
+        _, caption, columns, rows = table
+        children.append("metrics")
+        components.append({
+            "id": "metrics",
+            "component": "DataTable",
+            "caption": caption,
+            "columns": columns,
+            "rows": rows,
+        })
+    components.insert(0, {"id": "root", "component": "Column", "children": children})
     return _surface(surface_id, components, {"series": series})
 
 

@@ -7,7 +7,7 @@ import { toolRun } from "./tool-runs.js";
 import { approvalGroup } from "./approval.js";
 import { addTurnActions, forkNote } from "./turn-actions.js";
 import { approvalRequest, extras, parseJson, toolOutput } from "./agui.js";
-import { mountSurface, renderA2ui } from "./a2ui.js";
+import { renderA2ui } from "./a2ui.js";
 import { streamTurn } from "./send.js";
 
 /* ─────────────────────────────── Histórico gravado ──────────────────────── */
@@ -68,10 +68,11 @@ function renderStoredTurn(messages, live = false) {
       else {
         const graham = extras(result);
         const surface = renderA2ui(graham.a2ui);
-        // Com superfície, o gráfico do artifact não entra: os dois juntos duplicam o cartão.
-        const view = note.finish(toolOutput(result.content), surface ? null : graham.artifact);
-        if (surface && view) mountSurface(view, surface);
-        else if (surface) body.append(surface);
+        if (surface) {
+          // A consulta fica no traço da ferramenta; o cartão é só a superfície.
+          note.finish(toolOutput(result.content), null, {card: false});
+          body.append(surface);
+        } else note.finish(toolOutput(result.content), graham.artifact);
       }
     }
     const approval = extras(message).approval;

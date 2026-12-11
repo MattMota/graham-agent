@@ -9,7 +9,7 @@ import { abandonPendingApprovals, approvalCards, approvalGroup } from "./approva
 import { tickerPanel } from "./tickers.js";
 import { addTurnActions, thinkingNote } from "./turn-actions.js";
 import { approvalRequest, extras, newId, parseJson, toolOutput } from "./agui.js";
-import { mountSurface, renderA2ui } from "./a2ui.js";
+import { renderA2ui } from "./a2ui.js";
 import { openThread } from "./history.js";
 
 /* ─────────────────────────────────── Envio ──────────────────────────────── */
@@ -32,8 +32,11 @@ function liveTurn(body, onRefused) {
   // pedaços; as operações, que viram cartões na pausa, ficam de fora.
   const calls = new Map();
 
-  // A vista de cada ferramenta, para a superfície substituir o gráfico ou a tabela.
-  const performanceViews = new Map();
+  // Ferramentas cuja vista pronta a superfície A2UI substitui por inteiro.
+  const A2UI_TOOLS = new Set([
+    "desempenho", "ver_carteira", "proventos", "agenda_eventos",
+    "ver_enquadramento", "sugerir_rebalanceamento",
+  ]);
 
   // Cartões dos tickers citados, enviados depois que a resposta termina.
   // A superfície, quando chega, substitui o painel montado a partir do evento cru.
@@ -57,15 +60,13 @@ function liveTurn(body, onRefused) {
     blockText = "";
   };
 
-  // A superfície entra na vista da ferramenta e tira o gráfico do artifact.
-  // Sem a vista, ela vai no fim da resposta.
+  // Cada superfície é um cartão próprio, no corpo da resposta.
   const placeSurface = (operations) => {
     const surface = renderA2ui(operations);
     if (!surface) return;
-    const view = performanceViews.get(surface.dataset.a2ui);
-    if (view) mountSurface(view, surface);
-    else body.append(surface);
-    if (surface.dataset.a2ui === "tickers") tickerSurface = true;
+    body.append(surface);
+    const cards = surface.matches?.(".a2ui-card") ? [surface] : [...surface.querySelectorAll(".a2ui-card")];
+    if (cards.some((card) => card.dataset.a2ui === "tickers")) tickerSurface = true;
     scrollToEnd();
   };
 
@@ -141,12 +142,7 @@ function liveTurn(body, onRefused) {
           if (call) {
             if (status === "failed") call.note.fail(event.content);
             else {
-              // O desempenho desenha o gráfico na superfície, não no cartão do artifact.
-              const view = call.note.finish(
-                toolOutput(event.content),
-                call.name === "desempenho" ? null : artifact,
-              );
-              if (view) performanceViews.set(event.toolCallId, view);
+              call.note.finish(toolOutput(event.content), artifact, {card: !A2UI_TOOLS.has(call.name)});
             }
             calls.delete(event.toolCallId);
           } else {

@@ -42,7 +42,7 @@ function pointAt(points, time) {
 // Retorno acumulado de cada ativo, todos partindo de zero na mesma escala.
 // As cores seguem a ordem fixa da paleta pela posição do ativo; o índice de
 // referência fica em cinza tracejado, recessivo.
-export function performanceChart(seriesList) {
+export function performanceChart(seriesList, {caption = true} = {}) {
   const series = seriesList.map((item, index) => ({
     ...item,
     color: item.is_index ? "var(--series-index)" : `var(--series-${index + 1})`,
@@ -52,10 +52,14 @@ export function performanceChart(seriesList) {
   const root = document.createElement("figure");
   root.className = "perf-chart";
 
-  const caption = document.createElement("figcaption");
-  caption.className = "tool-view-caption";
-  caption.textContent = "Retorno acumulado, com proventos";
-  root.append(caption);
+  // A superfície A2UI já traz a legenda, com o período. Aqui ela só entra
+  // quando o gráfico é o cartão antigo, sem A2UI.
+  if (caption) {
+    const captionEl = document.createElement("figcaption");
+    captionEl.className = "tool-view-caption";
+    captionEl.textContent = "Retorno acumulado, com proventos";
+    root.append(captionEl);
+  }
 
   if (series.length > 1) {
     const legend = document.createElement("div");

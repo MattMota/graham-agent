@@ -93,6 +93,54 @@ def _result(value: Any, percent: Any, currency: str | None) -> Any:
     return text
 
 
+def _signed_cell(value: Any) -> Any:
+    text = _signed_percent(value)
+    direction = _direction(value)
+    if direction:
+        return {"text": text, "className": direction}
+    return text
+
+
+def metrics_table(content: dict[str, Any] | None) -> Table | None:
+    """A tabela de métricas do desempenho, a mesma leitura da vista antiga."""
+    if not isinstance(content, dict) or not isinstance(content.get("series"), list):
+        return None
+    rows_src = [item for item in content["series"] if isinstance(item, dict)]
+    if not rows_src:
+        return None
+
+    def span(item: dict[str, Any]) -> str:
+        return f"{_date(item.get('from'))} a {_date(item.get('to'))}"
+
+    shared = len({span(item) for item in rows_src}) == 1
+    columns: list[dict[str, Any]] = [{"label": "Ativo"}]
+    if not shared:
+        columns.append({"label": "Período"})
+    columns += [
+        {"label": "Preço", "numeric": True},
+        {"label": "Com proventos", "numeric": True},
+        {"label": "Ao ano", "numeric": True},
+        {"label": "Volatilidade", "numeric": True},
+        {"label": "Maior queda", "numeric": True},
+    ]
+    rows = []
+    for item in rows_src:
+        row: list[Any] = [item.get("label") or item.get("ticker_name") or "—"]
+        if not shared:
+            row.append(span(item))
+        volatility = item.get("annualized_volatility_percent")
+        row += [
+            _signed_cell(item.get("price_return_percent")),
+            _signed_cell(item.get("total_return_percent")),
+            _signed_cell(item.get("annualized_return_percent")),
+            "—" if volatility is None else _percent(volatility),
+            _signed_cell(item.get("max_drawdown_percent")),
+        ]
+        rows.append(row)
+    title = f"Desempenho de {span(rows_src[0])}" if shared else "Desempenho"
+    return _table(title, columns, rows)
+
+
 def _table(caption: str, columns: list[dict[str, Any]], rows: list[list[Any]]) -> Table:
     return ("table", caption, columns, rows)
 

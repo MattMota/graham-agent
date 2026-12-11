@@ -1,6 +1,6 @@
 import { performanceChart } from "./chart.js";
 import { dataTable } from "./views.js";
-import { tickerPanel } from "./tickers.js";
+import { tickerGrid } from "./tickers.js";
 
 /* ─────────────────────────── Superfície A2UI ────────────────────────────── */
 
@@ -37,7 +37,7 @@ function renderText(component, data) {
 function renderChart(component, data) {
   const series = resolve(component.data, data);
   if (!Array.isArray(series) || !series.length) return null;
-  return performanceChart(series);
+  return performanceChart(series, {caption: false});
 }
 
 function renderTable(component, data) {
@@ -50,7 +50,7 @@ function renderTable(component, data) {
 
 function renderTickers(template, items) {
   if (template?.component !== "TickerCard" || !Array.isArray(items) || !items.length) return null;
-  return tickerPanel(items);
+  return tickerGrid(items);
 }
 
 function renderColumn(component, components, data) {
@@ -94,12 +94,15 @@ function drawSurface(surface) {
   const root = components.get("root");
   if (!root) return null;
   const drawn = renderComponent(root, components, surface.dataModel || {});
-  if (drawn) drawn.dataset.a2ui = surface.surfaceId || "";
-  return drawn;
+  if (!drawn) return null;
+  const card = document.createElement("section");
+  card.className = "a2ui-card";
+  card.dataset.a2ui = surface.surfaceId || "";
+  card.append(drawn);
+  return card;
 }
 
-// As createSurface do catálogo do Graham. Uma fica no próprio elemento, para
-// a vista da ferramenta a encontrar pelo id; várias vão juntas.
+// Cada createSurface vira o seu cartão. Várias na mesma lista ficam empilhadas.
 export function renderA2ui(operations) {
   if (!Array.isArray(operations)) return null;
   const drawn = operations
@@ -107,24 +110,8 @@ export function renderA2ui(operations) {
     .filter(Boolean);
   if (!drawn.length) return null;
   if (drawn.length === 1) return drawn[0];
-  const wrap = document.createElement("div");
-  wrap.className = "a2ui-column";
-  for (const item of drawn) wrap.append(item);
-  return wrap;
-}
-
-// A superfície fica no lugar do gráfico ou da tabela que a vista desenhou
-// a partir do artifact. O cartão antigo não permanece ao lado.
-export function mountSurface(view, surface) {
-  const previous = view.querySelector("[data-a2ui]");
-  if (previous && !surface.contains(previous)) previous.remove();
-  // O gráfico do artifact é outra figura; o da superfície fica dentro dela.
-  for (const chart of view.querySelectorAll(".perf-chart")) {
-    if (!surface.contains(chart)) chart.remove();
-  }
-  if (surface.querySelector(".perf-chart")) {
-    view.prepend(surface);
-    return;
-  }
-  view.replaceChildren(surface);
+  const stack = document.createElement("div");
+  stack.className = "a2ui-stack";
+  for (const item of drawn) stack.append(item);
+  return stack;
 }
