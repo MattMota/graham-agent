@@ -4,7 +4,7 @@ import json
 from datetime import date
 from typing import Annotated, Any, TypedDict
 
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -20,6 +20,7 @@ from src.agent.config.model import bind_model
 from src.agent.instructions import SYSTEM_PROMPT
 from src.agent.runtime.context import AgentContext
 from src.agent.tools.registry import APPROVAL_REQUIRED
+from src.server.a2ui import review_model_a2ui
 from src.tools.catalog import BY_NAME
 
 
@@ -89,8 +90,46 @@ async def _respond(
     if profile:
         facts = "\n".join(f"- {fact}" for fact in profile)
         parts.append(f"# O que você sabe sobre o usuário\n\n{facts}")
-    response = await model.ainvoke([SystemMessage("\n\n".join(parts)), *state["messages"]])
+    prompt = [SystemMessage("\n\n".join(parts)), *state["messages"]]
+    response = await model.ainvoke(prompt)
+    response = await _retry_a2ui(model, prompt, response)
     return {"messages": [response]}
+
+
+def _message_text(message: AIMessage) -> str:
+    text = getattr(message, "text", None)
+    if isinstance(text, str):
+        return text
+    return message.content if isinstance(message.content, str) else ""
+
+
+def _with_surface(message: AIMessage, prose: str, surface: dict[str, Any] | None) -> AIMessage:
+    kwargs = dict(message.additional_kwargs or {})
+    if surface is None:
+        kwargs.pop("graham_a2ui", None)
+    else:
+        kwargs["graham_a2ui"] = [surface]
+    return message.model_copy(update={"content": prose, "additional_kwargs": kwargs})
+
+
+async def _retry_a2ui(model: Runnable, prompt: list[BaseMessage], response: AIMessage) -> AIMessage:
+    """Valida o bloco a2ui e, se o catálogo recusar, pede uma correção só."""
+    review = review_model_a2ui(_message_text(response))
+    if not review.attempted:
+        return response
+    if review.surface is not None and not review.errors:
+        return _with_surface(response, review.prose, review.surface)
+    correction = HumanMessage(
+        "O bloco a2ui foi recusado: "
+        + " ".join(review.errors)
+        + " Corrija só esse bloco, no formato ```a2ui. Não chame ferramentas. "
+        "Não use Button, Image, Video, Audio, openUrl nem action. "
+        "Gravar continua no cartão de confirmação."
+    )
+    second = await model.ainvoke([*prompt, response, correction])
+    again = review_model_a2ui(_message_text(second))
+    surface = again.surface if again.surface is not None and not again.errors else None
+    return _with_surface(response, review.prose, surface)
 
 
 def route_after_model(state: AgentState) -> str:

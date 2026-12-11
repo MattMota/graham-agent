@@ -77,12 +77,14 @@ function toolBlock(toolName, input) {
   return {
     root,
     // Devolve a vista estruturada do resultado, se a ferramenta tiver uma.
-    finish(output, artifact = null) {
+    finish(output, artifact = null, {card = true} = {}) {
       bar.classList.remove("is-working");
       dot.remove();
       // "consulta concluída" evita concordar em gênero com o nome da ferramenta.
       text.textContent = DONE_LABELS[toolName] || `${toolLabel(toolName)} · consulta concluída`;
       result.set(output);
+      // Com A2UI, o cartão pronto não entra: a superfície é o cartão.
+      if (!card) return null;
       return TOOL_VIEWS[toolName]?.(output, artifact) || null;
     },
     abort() {
@@ -241,14 +243,15 @@ export function toolRun() {
           entry.input = value;
           refresh();
         },
-        finish(output, artifact = null) {
-          const view = note.finish(output, artifact);
+        finish(output, artifact = null, options) {
+          const view = note.finish(output, artifact, options);
           entry.state = "done";
           if (view) {
             views.push({ el: view, title: viewTitle(name, entry.input, output) });
             placeViews();
           }
           refresh();
+          return view;
         },
         fail(message) {
           note.fail(message);

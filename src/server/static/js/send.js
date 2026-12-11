@@ -9,6 +9,7 @@ import { abandonPendingApprovals, approvalCards, approvalGroup } from "./approva
 import { tickerPanel } from "./tickers.js";
 import { addTurnActions, thinkingNote } from "./turn-actions.js";
 import { approvalRequest, extras, newId, parseJson, toolOutput } from "./agui.js";
+import { renderA2ui } from "./a2ui.js";
 import { openThread } from "./history.js";
 
 /* ─────────────────────────────────── Envio ──────────────────────────────── */
@@ -31,8 +32,16 @@ function liveTurn(body, onRefused) {
   // pedaços; as operações, que viram cartões na pausa, ficam de fora.
   const calls = new Map();
 
+  // Ferramentas cuja vista pronta a superfície A2UI substitui por inteiro.
+  const A2UI_TOOLS = new Set([
+    "desempenho", "ver_carteira", "proventos", "agenda_eventos",
+    "ver_enquadramento", "sugerir_rebalanceamento",
+  ]);
+
   // Cartões dos tickers citados, enviados depois que a resposta termina.
+  // A superfície, quando chega, substitui o painel montado a partir do evento cru.
   const tickers = [];
+  let tickerSurface = false;
 
   const openBlock = () => {
     if (!block) {
@@ -49,6 +58,16 @@ function liveTurn(body, onRefused) {
     if (block) block.classList.remove("caret");
     block = null;
     blockText = "";
+  };
+
+  // Cada superfície é um cartão próprio, no corpo da resposta.
+  const placeSurface = (operations) => {
+    const surface = renderA2ui(operations);
+    if (!surface) return;
+    body.append(surface);
+    const cards = surface.matches?.(".a2ui-card") ? [surface] : [...surface.querySelectorAll(".a2ui-card")];
+    if (cards.some((card) => card.dataset.a2ui === "tickers")) tickerSurface = true;
+    scrollToEnd();
   };
 
   const turn = {
@@ -100,7 +119,7 @@ function liveTurn(body, onRefused) {
             run = toolRun();
             body.append(run.root);
           }
-          calls.set(event.toolCallId, { note: run.add(event.toolCallName, null), args: "" });
+          calls.set(event.toolCallId, { note: run.add(event.toolCallName, null), args: "", name: event.toolCallName });
           scrollToEnd();
           break;
         }
@@ -122,7 +141,9 @@ function liveTurn(body, onRefused) {
           const call = calls.get(event.toolCallId);
           if (call) {
             if (status === "failed") call.note.fail(event.content);
-            else call.note.finish(toolOutput(event.content), artifact);
+            else {
+              call.note.finish(toolOutput(event.content), artifact, {card: !A2UI_TOOLS.has(call.name)});
+            }
             calls.delete(event.toolCallId);
           } else {
             approvalCards.get(event.toolCallId)?.setStatus(status, status === "failed" ? event.content : null);
@@ -132,6 +153,10 @@ function liveTurn(body, onRefused) {
 
         case "CUSTOM":
           if (event.name === "graham.tickers") tickers.push(...event.value);
+          break;
+
+        case "ACTIVITY_SNAPSHOT":
+          if (event.activityType === "a2ui-surface") placeSurface(event.content?.a2ui_operations);
           break;
 
         case "RUN_FINISHED": {
@@ -167,7 +192,7 @@ function liveTurn(body, onRefused) {
     finish() {
       thinking?.stop();
       closeBlock();
-      if (tickers.length) body.append(tickerPanel(tickers));
+      if (tickers.length && !tickerSurface) body.append(tickerPanel(tickers));
       // Uma ferramenta que nunca respondeu não pode ficar pulsando para sempre.
       for (const call of calls.values()) call.note.abort();
       const outcome = turn.outcome;

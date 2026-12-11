@@ -73,7 +73,7 @@ src/
 │       └── schemas/
 │           └── memory.py    Schemas de entrada da memória
 ├── mcp_server/
-│   ├── resources/           Material de referência do MCP: convenções e glossário (Markdown), fontes e catálogos
+│   ├── resources/           Material de referência do MCP: convenções, glossário, fontes, catálogos e o A2UI da interface
 │   ├── skills/              Skills por grupo (analise, carteira); o padrão está no CLAUDE.md da pasta
 │   ├── skills_extension.py  Serve as skills pela extensão SEP-2640 e como prompts
 │   └── server.py            Servidor MCP: verificador de tokens e registro do catálogo
@@ -95,9 +95,11 @@ src/
 │   ├── agent.py             As rotas do agente em AG-UI: executar, religar (connect) e retomar a leitura
 │   ├── agui.py              O contrato AG-UI: entrada, snapshot da conversa e interrupções
 │   ├── runs.py              Executa o grafo e traduz os eventos em AG-UI; cartões de ticker
+│   ├── a2ui.py              Monta as superfícies A2UI e valida contra o catálogo
+│   ├── a2ui_tables.py       Tabelas e notas das vistas de leitura, no catálogo A2UI
 │   ├── auth.py              Entrada, saída e criação de conta; a sessão de cada requisição
 │   ├── keys.py              Chaves de acesso ao MCP e ao agente: criar, listar e revogar
-│   ├── recorder.py          Grava as mensagens de um turno conforme o grafo as produz
+│   ├── recorder.py          Grava as mensagens de um turno, com o artifact e a superfície A2UI
 │   ├── streams.py           Execuções em segundo plano, gravadas em Redis Streams retomáveis
 │   └── static/
 │       ├── index.html
@@ -112,6 +114,7 @@ src/
 │           ├── tool-runs.js O detalhe de cada consulta e a rodada de consultas
 │           ├── views.js     As vistas em tabela (TOOL_VIEWS)
 │           ├── chart.js     O gráfico de desempenho
+│           ├── a2ui.js      Desenha a superfície A2UI do desempenho
 │           └── ...          Conta, aba de conversas, chaves, Markdown, cartões de ticker
 └── storage/
     ├── accounts.py          Contas e sessões

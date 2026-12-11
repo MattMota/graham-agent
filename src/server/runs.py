@@ -21,6 +21,7 @@ import logging
 import anyio
 from ag_ui.core import (
     PROTOCOL_VERSION,
+    ActivitySnapshotEvent,
     BaseEvent,
     CustomEvent,
     ReasoningEndEvent,
@@ -46,6 +47,7 @@ from src.agent.memory import processing as memory_processing
 from src.agent.runtime.context import AgentContext
 from src.agent.tools import remote as mcp_tools
 from src.agent.tools.registry import APPROVAL_REQUIRED
+from src.server.a2ui import A2uiFence, ticker_surface, tool_surface
 from src.server.agui import extras, interrupts
 from src.server.recorder import TurnRecorder
 from src.storage import memories, metrics
@@ -256,6 +258,40 @@ def _result(recorder: TurnRecorder, message: ToolMessage, *, cancelled: bool = F
     )
 
 
+def _a2ui_snapshot(message: ToolMessage) -> ActivitySnapshotEvent | None:
+    """A superfície da ferramenta, no evento que o AG-UI usa para o A2UI.
+
+    O artifact segue no `TOOL_CALL_RESULT`. Sem dado aceito pelo catálogo,
+    não há evento.
+    """
+    if message.status == "error":
+        return None
+    payload = _tool_payload(message.text)
+    surface = tool_surface(
+        message.name,
+        payload if isinstance(payload, dict) else None,
+        getattr(message, "artifact", None),
+        surface_id=message.tool_call_id,
+    )
+    if surface is None:
+        return None
+    return ActivitySnapshotEvent(
+        message_id=f"a2ui-{message.tool_call_id}",
+        activity_type="a2ui-surface",
+        content={"a2ui_operations": [surface]},
+    )
+
+
+def _tool_events(
+    recorder: TurnRecorder, message: ToolMessage, *, cancelled: bool = False
+) -> list[BaseEvent]:
+    """O resultado da ferramenta e, no desempenho, a superfície logo em seguida."""
+    events: list[BaseEvent] = [_result(recorder, message, cancelled=cancelled)]
+    if not cancelled and (snapshot := _a2ui_snapshot(message)) is not None:
+        events.append(snapshot)
+    return events
+
+
 async def run(
     app: FastAPI,
     thread: dict[str, Any],
@@ -295,6 +331,7 @@ async def run(
     yield RunStartedEvent(thread_id=thread_id, run_id=run_id, protocol_version=PROTOCOL_VERSION)
 
     stream = _Stream()
+    fence = A2uiFence()
     # Mesmo cuidado do CLI: o modelo emite espaços em branco antes de anunciar
     # uma ferramenta, e eles não devem aparecer na tela.
     began = False
@@ -340,6 +377,7 @@ async def run(
             if kind == "on_chat_model_start":
                 await recorder.model_started()
                 stream = _Stream()
+                fence = A2uiFence()
                 began = False
                 # A hora de início vai no evento: quem reconecta no meio
                 # continua a contagem de onde ela está.
@@ -353,12 +391,14 @@ async def run(
                         measured.first_output_ms = elapsed_ms()
                     yield stop_thinking()
                 if chunk.content:
-                    recorder.token(chunk.content)
-                    if began or chunk.content.strip():
-                        began = True
-                        answer += chunk.content
-                        for item in stream.say(str(recorder.current), chunk.content):
-                            yield item
+                    visible = fence.push(chunk.content)
+                    if visible:
+                        recorder.token(visible)
+                        if began or visible.strip():
+                            began = True
+                            answer += visible
+                            for item in stream.say(str(recorder.current), visible):
+                                yield item
                 for piece in chunk.tool_call_chunks:
                     for item in stream.call_chunk(piece, str(recorder.current)):
                         yield item
@@ -366,6 +406,13 @@ async def run(
             elif kind == "on_chat_model_end":
                 measured.model_calls += 1
                 measured.add_usage(getattr(event["data"].get("output"), "usage_metadata", None))
+                tail = fence.flush()
+                if tail:
+                    recorder.token(tail)
+                    began = True
+                    answer += tail
+                    for item in stream.say(str(recorder.current), tail):
+                        yield item
 
             elif kind == "on_tool_end" and event["name"] not in APPROVAL_REQUIRED:
                 output = event["data"].get("output")
@@ -378,7 +425,8 @@ async def run(
                     quotes[payload["ticker_name"]] = payload
                 candidates.extend(_symbols_in(payload))
                 announced.add(output.tool_call_id)
-                yield _result(recorder, output)
+                for item in _tool_events(recorder, output):
+                    yield item
 
             # O fim de cada nó traz as mensagens que ele acrescentou ao estado.
             elif kind == "on_chain_end" and event["name"] == "agent":
@@ -388,13 +436,22 @@ async def run(
                 for item in stream.finish(message.tool_calls, str(recorder.current)):
                     yield item
                 await recorder.model_finished(message)
+                operations = (message.additional_kwargs or {}).get("graham_a2ui")
+                if operations:
+                    yield ActivitySnapshotEvent(
+                        message_id=f"a2ui-model-{message.id or 'resposta'}",
+                        activity_type="a2ui-surface",
+                        content={"a2ui_operations": operations},
+                    )
+                    await recorder.attach_surface(operations)
 
             elif kind == "on_chain_end" and event["name"] == "approval":
                 output = event["data"]["output"]
                 if isinstance(output, Command) and output.update:
                     cancelled = await recorder.approval_finished(output.update.get("messages", []))
                     for message in cancelled:
-                        yield _result(recorder, message, cancelled=True)
+                        for item in _tool_events(recorder, message, cancelled=True):
+                            yield item
 
             elif kind == "on_chain_end" and event["name"] == "tools":
                 messages = event["data"]["output"]["messages"]
@@ -407,11 +464,20 @@ async def run(
                 for message in messages:
                     if message.tool_call_id not in announced:
                         announced.add(message.tool_call_id)
-                        yield _result(recorder, message)
+                        for item in _tool_events(recorder, message):
+                            yield item
 
         cards = await _ticker_cards(quotes, candidates, answer)
         if cards:
             yield CustomEvent(name="graham.tickers", value=cards)
+            surface = ticker_surface(cards)
+            if surface is not None:
+                yield ActivitySnapshotEvent(
+                    message_id="a2ui-tickers",
+                    activity_type="a2ui-surface",
+                    content={"a2ui_operations": [surface]},
+                )
+                await recorder.attach_surface([surface])
 
         # O grafo parou no nó de aprovação: o turno espera o usuário decidir.
         snapshot = await graph.aget_state(config)

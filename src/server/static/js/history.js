@@ -7,6 +7,7 @@ import { toolRun } from "./tool-runs.js";
 import { approvalGroup } from "./approval.js";
 import { addTurnActions, forkNote } from "./turn-actions.js";
 import { approvalRequest, extras, parseJson, toolOutput } from "./agui.js";
+import { renderA2ui } from "./a2ui.js";
 import { streamTurn } from "./send.js";
 
 /* ─────────────────────────────── Histórico gravado ──────────────────────── */
@@ -64,7 +65,15 @@ function renderStoredTurn(messages, live = false) {
       const result = results.get(call.id);
       if (!result) note.abort();
       else if (extras(result).status === "failed") note.fail(result.content);
-      else note.finish(toolOutput(result.content), extras(result).artifact);
+      else {
+        const graham = extras(result);
+        const surface = renderA2ui(graham.a2ui);
+        if (surface) {
+          // A consulta fica no traço da ferramenta; o cartão é só a superfície.
+          note.finish(toolOutput(result.content), null, {card: false});
+          body.append(surface);
+        } else note.finish(toolOutput(result.content), graham.artifact);
+      }
     }
     const approval = extras(message).approval;
     if (approval) {
@@ -85,6 +94,12 @@ function renderStoredTurn(messages, live = false) {
   let state = finished ? extras(last).state : "interrupted";
   if (extras(last).approval && state === "completed") state = "interrupted";
   const thinkingMs = messages.reduce((total, message) => total + (extras(message).thinkingMs || 0), 0);
+
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    const panel = renderA2ui(extras(message).a2ui);
+    if (panel) body.append(panel);
+  }
 
   body.closest(".turn").dataset.messageId = last.id;
   if (!live && state !== "awaiting_approval") addTurnActions(body, last.id, state, thinkingMs);

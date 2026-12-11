@@ -1078,6 +1078,30 @@ body[data-auth="in"] .auth { display: none; }
   line-height: 1.45;
 }
 
+/* Superfície A2UI: o mesmo cartão, fora da grade da consulta. */
+.a2ui-card {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 12px 18px 8px;
+  background: var(--card);
+  border: 1px solid var(--rule-firm);
+  border-radius: var(--r-md);
+  font-family: var(--sans);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.a2ui-card > .a2ui-column { display: contents; }
+
+.a2ui-stack { display: grid; gap: 12px; }
+
+.a2ui-card .table-wrap { margin: 0; }
+.a2ui-card .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.a2ui-card th.num { text-align: right; }
+.a2ui-card .is-up { color: var(--up); }
+.a2ui-card .is-down { color: var(--down); }
+
 .tool-view-caption {
   margin-bottom: 2px;
   font-size: 0.72rem;
