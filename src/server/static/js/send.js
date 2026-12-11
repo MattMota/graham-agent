@@ -9,7 +9,7 @@ import { abandonPendingApprovals, approvalCards, approvalGroup } from "./approva
 import { tickerPanel } from "./tickers.js";
 import { addTurnActions, thinkingNote } from "./turn-actions.js";
 import { approvalRequest, extras, newId, parseJson, toolOutput } from "./agui.js";
-import { renderA2ui } from "./a2ui.js";
+import { mountSurface, renderA2ui } from "./a2ui.js";
 import { openThread } from "./history.js";
 
 /* ─────────────────────────────────── Envio ──────────────────────────────── */
@@ -61,9 +61,7 @@ function liveTurn(body, onRefused) {
     const surface = renderA2ui(operations);
     if (!surface) return;
     const view = performanceViews.get(surface.dataset.a2ui);
-    const previous = view?.querySelector("[data-a2ui], .perf-chart");
-    if (previous) previous.replaceWith(surface);
-    else if (view) view.prepend(surface);
+    if (view) mountSurface(view, surface);
     else body.append(surface);
     scrollToEnd();
   };

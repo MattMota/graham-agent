@@ -7,6 +7,7 @@ import { toolRun } from "./tool-runs.js";
 import { approvalGroup } from "./approval.js";
 import { addTurnActions, forkNote } from "./turn-actions.js";
 import { approvalRequest, extras, parseJson, toolOutput } from "./agui.js";
+import { mountSurface, renderA2ui } from "./a2ui.js";
 import { streamTurn } from "./send.js";
 
 /* ─────────────────────────────── Histórico gravado ──────────────────────── */
@@ -64,7 +65,13 @@ function renderStoredTurn(messages, live = false) {
       const result = results.get(call.id);
       if (!result) note.abort();
       else if (extras(result).status === "failed") note.fail(result.content);
-      else note.finish(toolOutput(result.content), extras(result).artifact);
+      else {
+        const graham = extras(result);
+        const view = note.finish(toolOutput(result.content), graham.artifact);
+        const surface = renderA2ui(graham.a2ui);
+        if (surface && view) mountSurface(view, surface);
+        else if (surface) body.append(surface);
+      }
     }
     const approval = extras(message).approval;
     if (approval) {

@@ -77,3 +77,10 @@ export function renderA2ui(operations) {
   if (drawn) drawn.dataset.a2ui = surface.surfaceId || "";
   return drawn;
 }
+
+// Troca o gráfico do artifact pela superfície. A tabela da vista permanece.
+export function mountSurface(view, surface) {
+  const previous = view.querySelector("[data-a2ui], .perf-chart");
+  if (previous) previous.replaceWith(surface);
+  else view.prepend(surface);
+}

@@ -98,7 +98,7 @@ src/
 │   ├── a2ui.py              Monta a superfície de desempenho e valida contra o catálogo A2UI
 │   ├── auth.py              Entrada, saída e criação de conta; a sessão de cada requisição
 │   ├── keys.py              Chaves de acesso ao MCP e ao agente: criar, listar e revogar
-│   ├── recorder.py          Grava as mensagens de um turno conforme o grafo as produz
+│   ├── recorder.py          Grava as mensagens de um turno, com o artifact e a superfície A2UI
 │   ├── streams.py           Execuções em segundo plano, gravadas em Redis Streams retomáveis
 │   └── static/
 │       ├── index.html

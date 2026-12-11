@@ -38,7 +38,7 @@ Os streams duram 1h no Redis (`graham:stream:{id}`), assim como a reserva da con
 | `CUSTOM` `graham.tickers` | Os cartões dos tickers citados, antes do fim | |
 | `RUN_FINISHED` | Fim; com `outcome.type: "interrupt"`, a pausa para confirmação, uma interrupção por operação (`reason: "tool_call"`, `responseSchema` com `approved` e `editedArgs`, `expiresAt`) | `messageId`, a mensagem que fecha o turno; na interrupção, `name`, `args` e `locked` |
 | `RUN_ERROR` | Falha da execução; com `code`, uma entrada recusada (`pending_interrupts`, `incomplete_resume`, `invalid_args`, `expired`, `no_pending`, `no_input`) ou o servidor parou (`interrupted`) | `messageId` da resposta que falhou |
-| `MESSAGES_SNAPSHOT` | Só no `connect`: o caminho ativo da conversa | `title`, `forkedFromMessageId` e `activeRunId`; em cada mensagem, o estado, o tempo de pensamento, o gráfico e as confirmações |
+| `MESSAGES_SNAPSHOT` | Só no `connect`: o caminho ativo da conversa | `title`, `forkedFromMessageId` e `activeRunId`; em cada mensagem, o estado, o tempo de pensamento, o gráfico, as operações A2UI (`a2ui`) e as confirmações |
 
 ## Rotas
 

@@ -157,7 +157,12 @@ def _message(row: Row) -> Message:
         content=row["content"],
         tool_call_id=payload["tool_call_id"],
         error=row["content"] if status == "failed" else None,
-        metadata=extras(name=payload.get("name"), status=status, artifact=payload.get("artifact")),
+        metadata=extras(
+            name=payload.get("name"),
+            status=status,
+            artifact=payload.get("artifact"),
+            a2ui=payload.get("a2ui"),
+        ),
     )
 
 

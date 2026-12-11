@@ -7,10 +7,45 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from psycopg_pool import AsyncConnectionPool
 
 from src.agent.config.model import SETTINGS
+from src.server.a2ui import performance_surface
 from src.storage import conversations, memories
 
 MODEL = SETTINGS["llm"]["model"]
 MODEL_PARAMS = {"temperature": SETTINGS["llm"]["temperature"]}
+
+
+def _object(text: str) -> dict | None:
+    try:
+        value = json.loads(text)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def tool_message_payload(message: ToolMessage, call: dict | None = None, *, cancelled: bool = False) -> dict:
+    """O que a linha da ferramenta guarda para a interface redesenhar o turno.
+
+    O artifact e as operações A2UI ficam aqui. O histórico entregue ao modelo
+    usa só o conteúdo.
+    """
+    payload = {
+        "tool_call_id": message.tool_call_id,
+        "name": message.name,
+        "input": (call or {}).get("args"),
+    }
+    if getattr(message, "artifact", None) is not None:
+        payload["artifact"] = message.artifact
+    if cancelled:
+        payload["cancelled"] = True
+    elif message.status != "error" and message.name == "desempenho":
+        surface = performance_surface(
+            getattr(message, "artifact", None),
+            _object(message.text),
+            surface_id=message.tool_call_id,
+        )
+        if surface is not None:
+            payload["a2ui"] = [surface]
+    return payload
 
 
 class TurnRecorder:
@@ -112,18 +147,6 @@ class TurnRecorder:
 
     async def tools_finished(self, messages: list[ToolMessage], *, cancelled: bool = False) -> None:
         for message in messages:
-            call = self.calls.get(message.tool_call_id, {})
-            payload = {
-                "tool_call_id": message.tool_call_id,
-                "name": message.name,
-                "input": call.get("args"),
-            }
-            # Guardado para a interface redesenhar o gráfico ao reabrir a conversa;
-            # o histórico entregue ao modelo usa só o conteúdo.
-            if getattr(message, "artifact", None) is not None:
-                payload["artifact"] = message.artifact
-            if cancelled:
-                payload["cancelled"] = True
             self.last = await conversations.add_message(
                 self.pool,
                 self.thread_id,
@@ -131,7 +154,7 @@ class TurnRecorder:
                 "tool",
                 "failed" if message.status == "error" else "completed",
                 content=message.text,
-                payload=payload,
+                payload=tool_message_payload(message, self.calls.get(message.tool_call_id, {}), cancelled=cancelled),
                 message_id=self.result_id(message.tool_call_id),
             )
             if message.status != "error" and not cancelled:
